@@ -87,6 +87,41 @@ a call to `ps auwx | grep egress | grep -v grep` won't return any results,
 since the process has been renamed to `[loop25]` (and hangs out with its other
 loop kernel-threads friends). 
 
+### Configuration files
+
+Every option can also be read from files, with `-c/--config <file>` and
+`-d/--config-dir <directory>` (both may be repeated). A directory gives all
+its `*.conf` files, in lexical order, so that rules can be dropped in by
+separate tools or packages.
+
+```
+# /etc/egress-auditor/conf.d/10-main.conf
+input  ebpf
+output logfmt
+outopt logfmt:file:/var/log/egress-auditor.log
+
+# /etc/egress-auditor/conf.d/50-local.conf
+inopt ebpf:ignore-cidr:10.0.0.0/8
+inopt ebpf:ignore-comm:chronyd
+inopt ebpf:ignore-cmdline:/usr/sbin/unbound*
+```
+
+```
+sudo ./egress-auditor --config-dir /etc/egress-auditor/conf.d
+```
+
+- one option per line: its long name (`input`, `output`, `inopt`, `outopt`,
+  `rename`), whitespace, then the value, which runs to the end of the line;
+  there is no quoting
+- blank lines and lines starting with `#` are skipped
+- files are read before the command line: lists (`input`, `inopt`, ...) add
+  up, and for a single-valued option the command line wins
+- `list`, `version`, `help`, `config` and `config-dir` are not allowed in a
+  file
+- files are read once at startup: restart egress-auditor after a change
+- a missing file or directory, an unknown option or a missing value is a
+  startup error, reported with the file name and line number
+
 ## Building
 
 ```
@@ -181,6 +216,8 @@ Options:
   `*` crosses any character including `/` — e.g. `*/unbound*`, `syncthing`)
 - `-I ebpf:ignore-parent:<name>` — drop events whose parent process name
   matches (same syntax as `ignore-comm`: exact or glob)
+- `-I ebpf:ignore-grandparent:<name>` - drop events whose grandparent process
+  name matches (same syntax as `ignore-comm`: exact or glob)
 
 ### Filtering: nflog vs ebpf
 

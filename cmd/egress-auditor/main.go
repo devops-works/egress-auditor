@@ -36,6 +36,8 @@ func main() {
 			ListFn        func()       `short:"l" long:"list" description:"list available inputs and outputs"`
 			RenameProc    string       `short:"R" long:"rename" description:"rename egress-auditor process to this name and wipe arguments in ps output"`
 			Version       func()       `short:"V" long:"version" description:"displays versions"`
+			Config        []string     `short:"c" long:"config" description:"read options from this file, one '<long option> <value>' per line (may be repeated)"`
+			ConfigDir     []string     `short:"d" long:"config-dir" description:"read options from every *.conf file of this directory, in lexical order (may be repeated)"`
 		}
 		in  []inputs.Input
 		out []outputs.Output
@@ -47,13 +49,15 @@ func main() {
 	opts.HookOptsFn = func(o string) {
 		err := parseSubOption(ino, o)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error parsing input options: %v", err)
+			fmt.Fprintf(os.Stderr, "error parsing input options: %v\n", err)
+			os.Exit(1)
 		}
 	}
 	opts.HandlerOptsFn = func(o string) {
 		err := parseSubOption(outo, o)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error parsing output options: %v", err)
+			fmt.Fprintf(os.Stderr, "error parsing output options: %v\n", err)
+			os.Exit(1)
 		}
 	}
 
@@ -75,7 +79,31 @@ func main() {
 		os.Exit(0)
 	}
 
-	flags.Parse(&opts)
+	// Options from the configuration files come first, the command line
+	// after: lists add up, and a single-valued option given on the command
+	// line wins.
+	parser := flags.NewParser(&opts, flags.Default)
+	cfgFiles, cfgDirs, err := configLocations(os.Args[1:])
+	if err == nil {
+		var cfgArgs []string
+		cfgArgs, err = configArgs(cfgFiles, cfgDirs, func(name string) bool {
+			return parser.FindOptionByLongName(name) != nil
+		})
+		if err == nil {
+			_, err = parser.ParseArgs(append(cfgArgs, os.Args[1:]...))
+			if err != nil {
+				// go-flags has already printed the error or the help.
+				if fe, ok := err.(*flags.Error); ok && fe.Type == flags.ErrHelp {
+					os.Exit(0)
+				}
+				os.Exit(1)
+			}
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
 
 	for _, h := range opts.Inputs {
 		if s, ok := inputs.Inputs[h]; ok {
